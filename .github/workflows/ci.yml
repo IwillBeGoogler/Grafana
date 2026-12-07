@@ -18,12 +18,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # placeholders so the mounts exist; real values live on the server
-  PROM_IMAGE: prom/prometheus:v3.5.0
-  AM_IMAGE: prom/alertmanager:v0.28.1
-  OTEL_IMAGE: otel/opentelemetry-collector-contrib:0.131.0
-
 jobs:
   compose:
     name: Compose file
@@ -47,7 +41,7 @@ jobs:
           # prometheus.yml points at a secret file that only exists on the server
           cp -r prometheus "$RUNNER_TEMP/prom" && touch "$RUNNER_TEMP/prom/emqx_secret"
           docker run --rm --entrypoint promtool -v "$RUNNER_TEMP/prom:/etc/prometheus:ro" \
-            "$PROM_IMAGE" check config /etc/prometheus/prometheus.yml
+            "$(grep -oE 'prom/prometheus:v[0-9.]+' docker-compose.yml | head -1)" check config /etc/prometheus/prometheus.yml
 
   alertmanager:
     name: Alertmanager config and routing
@@ -63,7 +57,7 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: docker run --rm -v "$PWD/otel/config.yml:/c.yml:ro" "$OTEL_IMAGE" validate --config /c.yml
+      - run: docker run --rm -v "$PWD/otel/config.yml:/c.yml:ro" "$(grep -oE 'otel/opentelemetry-collector-contrib:[0-9.]+' docker-compose.yml | head -1)" validate --config /c.yml
       # starts both with the repo's configs, sends a span to the collector and reads it back from Tempo
       - run: bash .github/scripts/check-tracing.sh
 

@@ -148,15 +148,23 @@ run() {
 }
 vol() { echo "iwillbegoogler-monitoring-$1"; }
 
-PROM=prom/prometheus:v3.5.0
-AM=prom/alertmanager:v0.28.1
-OTEL=otel/opentelemetry-collector-contrib:0.131.0
-LOKI=grafana/loki:3.5.3
-TEMPO=grafana/tempo:2.8.2
-GRAFANA=grafana/grafana:12.1.0
-NODE=prom/node-exporter:v1.9.1
-PGX=prometheuscommunity/postgres-exporter:v0.17.1
-REDISX=oliver006/redis_exporter:v1.74.0-alpine
+# Image tags come from docker-compose.yml (the file dependabot bumps), so configs and images never drift apart.
+compose_file="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/docker-compose.yml"
+img() {
+	local ref
+	ref=$(grep -oE "image: $1:[^[:space:]]+" "$compose_file" | head -1 | cut -d' ' -f2)
+	[ -n "$ref" ] || { echo "no $1 image in $compose_file" >&2; exit 1; }
+	echo "$ref"
+}
+PROM=$(img prom/prometheus)
+AM=$(img prom/alertmanager)
+OTEL=$(img otel/opentelemetry-collector-contrib)
+LOKI=$(img grafana/loki)
+TEMPO=$(img grafana/tempo)
+GRAFANA=$(img grafana/grafana)
+NODE=$(img prom/node-exporter)
+PGX=$(img prometheuscommunity/postgres-exporter)
+REDISX=$(img oliver006/redis_exporter)
 
 for i in $PROM $AM $OTEL $LOKI $TEMPO $GRAFANA $NODE $PGX $REDISX; do docker pull -q "$i" >/dev/null; done
 
