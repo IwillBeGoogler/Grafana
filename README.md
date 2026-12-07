@@ -1,11 +1,11 @@
 # IWillBeGoogler monitoring
 
-Prometheus + Grafana + Alertmanager + node/postgres/redis exporters + OpenTelemetry Collector, Tempo (traces), Loki (logs). Joins the app network (`iwillbegoogler_default`), ~800M RAM total.
+Prometheus + Grafana + Alertmanager + node/postgres/redis exporters + OpenTelemetry Collector, Tempo (traces), Loki (logs). Joins the app network (`iwillbegoogler_default`), ~800M RAM total. Loki, Tempo, Alertmanager and Grafana sit on a separate monitoring network; only Prometheus and the OTel collector (and the Postgres/Redis exporters, app side only) touch the app network.
 
 ```bash
-cp .env.example .env                       # set GRAFANA_ADMIN_PASSWORD, POSTGRES_PASSWORD, REDIS_PASSWORD
+cp .env.example .env                       # set a strong GRAFANA_ADMIN_PASSWORD (required, empty fails), POSTGRES_PASSWORD, REDIS_PASSWORD
 printf '<emqx api secret>' > emqx_secret
-touch telegram_token
+printf '0:set-me' > telegram_token         # placeholder keeps the Grafana contact point valid; put the real bot token here for alerts
 docker compose up -d
 ```
 
@@ -41,4 +41,4 @@ docker compose restart alertmanager
 - `iwillbegoogler-diagrams`: Yjs writes/compaction, diagram API 5xx, webhook failures.
 - `infra`: target down, host memory/disk/CPU.
 
-Config files are bind-mounted: after editing, run `docker compose restart <service>`.
+Config files are bind-mounted: after editing, run `docker compose restart <service>`. Prometheus has no lifecycle API (`/-/reload`, `/-/quit` are disabled), so config changes need a restart. Grafana has anonymous access and sign-up disabled.

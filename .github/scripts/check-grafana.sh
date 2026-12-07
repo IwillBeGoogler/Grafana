@@ -3,12 +3,14 @@
 # or alert rules do not load. Needs docker.
 set -euo pipefail
 name=grafana-check
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -f "${tok:-}"' EXIT
 docker rm -f "$name" >/dev/null 2>&1 || true
 
+# the contact point reads the bot token from a file; the container user (472) must be able to read it
+tok=$(mktemp) && printf '0:check' >"$tok" && chmod 0644 "$tok"
 image=$(grep -oE 'grafana/grafana:[0-9.]+' docker-compose.yml | head -1)
 docker run -d --name "$name" -p 127.0.0.1:3299:3000 \
-  -e GF_SECURITY_ADMIN_PASSWORD=check -e GF_UNIFIED_ALERTING_ENABLED=true -e TELEGRAM_BOT_TOKEN=0:check \
+  -e GF_SECURITY_ADMIN_PASSWORD=check -e GF_UNIFIED_ALERTING_ENABLED=true -v "$tok:/run/secrets/telegram_token:ro" \
   -v "$PWD/grafana/provisioning:/etc/grafana/provisioning:ro" -v "$PWD/grafana/dashboards:/var/lib/grafana/dashboards:ro" \
   "$image" >/dev/null
 

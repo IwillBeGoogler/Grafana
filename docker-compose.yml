@@ -1,5 +1,11 @@
 # Lean monitoring stack for IWillBeGoogler. Joins the app network (iwillbegoogler_default) and scrapes it.
 # Memory budget: ~900M total.
+# Networks (same topology as .github/scripts/deploy-docker.sh):
+#   app         external, the application containers. Only prometheus, otel-collector and the exporters that must reach
+#               postgres/redis are on it.
+#   monitoring  Loki, Tempo, Alertmanager, Grafana, node-exporter, cAdvisor and the two dual-homed services (prometheus,
+#               otel-collector). App containers cannot reach Loki/Tempo/Alertmanager directly.
+#   dockerproxy cAdvisor <-> docker-proxy only (internal: no route out)
 name: iwillbegoogler-monitoring
 
 x-common: &common
@@ -7,7 +13,7 @@ x-common: &common
   logging:
     driver: json-file
     options: { max-size: "5m", max-file: "2" }
-  networks: [app]
+  networks: [monitoring] # default: isolated from the app network; services that need the app side override this
 
 services:
   prometheus:
@@ -17,11 +23,11 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=2d
       - --storage.tsdb.retention.size=300MB
-      - --web.enable-lifecycle
       - --web.enable-remote-write-receiver # Tempo's metrics generator pushes service-graph metrics
     environment:
       GOMAXPROCS: "1"
       GOMEMLIMIT: 90MiB
+    networks: [app, monitoring] # scrapes app containers; Alertmanager and Tempo's remote write are on monitoring
     ports: ["127.0.0.1:${PROMETHEUS_PORT:-9091}:9090"]
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -36,14 +42,13 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env (cp .env.example .env)}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_PLUGINS_PREINSTALL_DISABLED: "true"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
       GF_UNIFIED_ALERTING_ENABLED: "true"
-      # same Telegram bot and chat as CI/CD and Alertmanager; the placeholder keeps provisioning valid until .env is filled
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-set-me-in-env}
       GF_LOG_LEVEL: warn
       GOMAXPROCS: "1"
       GOMEMLIMIT: 128MiB
@@ -52,6 +57,8 @@ services:
       - grafanadata:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      # same Telegram bot and chat as CI/CD and Alertmanager; read by the contact point (`$__file{...}`)
+      - ./telegram_token:/run/secrets/telegram_token:ro
     depends_on: [prometheus, loki, tempo]
     deploy: { resources: { limits: { memory: 160M, cpus: "0.5" } } }
 
@@ -75,6 +82,7 @@ services:
     <<: *common
     image: otel/opentelemetry-collector-contrib:0.131.0
     command: [--config=/etc/otelcol/config.yml]
+    networks: [app, monitoring] # OTLP in from app containers; exports to Loki and Tempo on monitoring
     environment:
       GOMEMLIMIT: 56MiB
     volumes:
@@ -132,13 +140,33 @@ services:
       - --housekeeping_interval=30s
       - --store_container_labels=false
       - --whitelisted_container_labels=com.docker.compose.service
+      - --docker=tcp://docker-proxy:2375 # read-only Docker API through the proxy; no docker.sock in this container
       - --disable_metrics=percpu,sched,tcp,udp,advtcp,disk,diskIO,hugetlb,referenced_memory,cpu_topology,resctrl,memory_numa
     volumes:
       - /:/rootfs:ro
-      - /var/run:/var/run:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
+    networks: [monitoring, dockerproxy]
+    depends_on: [docker-proxy]
     deploy: { resources: { limits: { memory: 80M, cpus: "0.2" } } }
+
+  # Least-privilege Docker API for cAdvisor: GET only (POST=0), and of the endpoints only /containers (inspect) and /info.
+  # /version and /_ping are on by default; images, networks, volumes, exec, ... stay denied. Publishes no port and shares
+  # a network only with cAdvisor. Needs docker.sock (read-only mount does not stop connect(), the filtering is the proxy's job).
+  docker-proxy:
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+    image: tecnativa/docker-socket-proxy:v0.4.2
+    environment:
+      CONTAINERS: "1"
+      INFO: "1"
+      POST: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [dockerproxy]
+    deploy: { resources: { limits: { memory: 32M, cpus: "0.1" } } }
 
   postgres-exporter:
     <<: *common
@@ -146,6 +174,7 @@ services:
     environment:
       DATA_SOURCE_NAME: postgres://blog:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (cp .env.example .env)}@postgres:5432/blog?sslmode=disable
     command: [--no-collector.wal, --no-collector.stat_bgwriter]
+    networks: [app] # reaches postgres on the app network; Prometheus (dual-homed) scrapes it there
     deploy: { resources: { limits: { memory: 24M, cpus: "0.1" } } }
 
   redis-exporter:
@@ -154,12 +183,16 @@ services:
     environment:
       REDIS_ADDR: redis://redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    networks: [app] # reaches redis on the app network; Prometheus (dual-homed) scrapes it there
     deploy: { resources: { limits: { memory: 16M, cpus: "0.1" } } }
 
 networks:
   app:
     external: true
     name: ${APP_NETWORK:-iwillbegoogler_default}
+  monitoring: {}
+  dockerproxy:
+    internal: true
 
 volumes:
   prometheusdata:

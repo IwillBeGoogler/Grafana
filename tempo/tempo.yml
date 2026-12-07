@@ -27,6 +27,13 @@ metrics_generator:
     span_metrics: {}
 overrides:
   defaults:
+    # ingestion caps for a small single node
+    ingestion:
+      rate_limit_bytes: 5000000
+      burst_size_bytes: 10000000
+      max_traces_per_user: 5000
+    global:
+      max_bytes_per_trace: 2000000
     metrics_generator:
       processors: [service-graphs, span-metrics]
 compactor:
