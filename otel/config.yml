@@ -14,7 +14,8 @@ exporters:
     endpoint: http://loki:3100/otlp
   prometheus:
     endpoint: 0.0.0.0:8889
-    resource_to_telemetry_conversion: { enabled: true }
+    # resource attributes kept as metric labels (collector 0.166 dropped resource_to_telemetry_conversion); job/instance come from service.name/instance.id
+    resource_constant_labels: { included: [deployment.environment.name] }
 service:
   pipelines:
     traces:  { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp/tempo] }
