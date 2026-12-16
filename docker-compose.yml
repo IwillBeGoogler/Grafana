@@ -18,7 +18,7 @@ x-common: &common
 services:
   prometheus:
     <<: *common
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=2d
@@ -38,7 +38,7 @@ services:
 
   grafana:
     <<: *common
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env (cp .env.example .env)}
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -80,7 +80,7 @@ services:
 
   otel-collector:
     <<: *common
-    image: otel/opentelemetry-collector-contrib:0.166.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     command: [--config=/etc/otelcol/config.yml]
     networks: [app, monitoring] # OTLP in from app containers; exports to Loki and Tempo on monitoring
     environment:
@@ -92,7 +92,7 @@ services:
 
   tempo:
     <<: *common
-    image: grafana/tempo:2.10.10
+    image: grafana/tempo:2.10.11
     command: [-config.file=/etc/tempo/tempo.yml]
     environment:
       GOMEMLIMIT: 200MiB
