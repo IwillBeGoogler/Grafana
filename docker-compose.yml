@@ -38,7 +38,7 @@ services:
 
   grafana:
     <<: *common
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env (cp .env.example .env)}
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -179,7 +179,7 @@ services:
 
   redis-exporter:
     <<: *common
-    image: oliver006/redis_exporter:v1.99.0-alpine
+    image: oliver006/redis_exporter:v1.100.0-alpine
     environment:
       REDIS_ADDR: redis://redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
